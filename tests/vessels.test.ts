@@ -39,8 +39,19 @@ afterEach(async () => {
   await client.close();
 });
 
+type TextContent = { type: string; text: string }[];
+
 describe("get_vessel_position", () => {
-  it("passes the satellite window params to the API", async () => {
+  it("sends no satellite parameters to the API", async () => {
+    const result = await client.callTool({ name: "get_vessel_position", arguments: { vesselId: "9074729" } });
+
+    expect(result.isError).toBeFalsy();
+    expect(requests).toHaveLength(1);
+    const params = requests[0]!.searchParams;
+    expect([...params.keys()]).toEqual(["filter.idType"]);
+  });
+
+  it("drops a sat argument from an older client instead of forwarding it", async () => {
     const result = await client.callTool({
       name: "get_vessel_position",
       arguments: { vesselId: "9074729", sat: true, satLookbackMinutes: 480, satMaxAgeMinutes: 15 },
@@ -48,88 +59,24 @@ describe("get_vessel_position", () => {
 
     expect(result.isError).toBeFalsy();
     expect(requests).toHaveLength(1);
-    const params = requests[0]!.searchParams;
-    expect(params.get("filter.sat")).toBe("true");
-    expect(params.get("filter.satLookbackMinutes")).toBe("480");
-    expect(params.get("filter.satMaxAgeMinutes")).toBe("15");
+    expect([...requests[0]!.searchParams.keys()]).toEqual(["filter.idType"]);
   });
 
-  it("omits the satellite window params when they are not given", async () => {
-    await client.callTool({ name: "get_vessel_position", arguments: { vesselId: "9074729" } });
-
-    expect(requests).toHaveLength(1);
-    const params = requests[0]!.searchParams;
-    expect(params.has("filter.satLookbackMinutes")).toBe(false);
-    expect(params.has("filter.satMaxAgeMinutes")).toBe(false);
-  });
-
-  it("rejects values outside the API ranges before calling the API", async () => {
-    for (const args of [{ satLookbackMinutes: 59 }, { satLookbackMinutes: 4801 }, { satMaxAgeMinutes: 14 }, { satMaxAgeMinutes: 30.5 }]) {
-      const result = await client.callTool({
-        name: "get_vessel_position",
-        arguments: { vesselId: "9074729", sat: true, ...args },
-      });
-      expect(result.isError).toBe(true);
-    }
-    expect(requests).toHaveLength(0);
-  });
-
-  it("lists both params on the tool", async () => {
-    const { tools } = await client.listTools();
-    const tool = tools.find((t) => t.name === "get_vessel_position");
-    const props = tool?.inputSchema.properties ?? {};
-    expect(props).toHaveProperty("satLookbackMinutes");
-    expect(props).toHaveProperty("satMaxAgeMinutes");
-  });
-});
-
-type TextContent = { type: string; text: string }[];
-
-describe("get_vessel_position satellite billing", () => {
-  it("tells the model what the satellite lookup charged", async () => {
-    responseHeaders = {
-      "X-Data-Source": "satellite",
-      "X-Satellite-Credit-Charged": "true",
-      "X-Satellite-Credits-Remaining": "189",
-      "X-Satellite-Lookback-Minutes": "180",
-      "X-Satellite-Max-Age-Minutes": "60",
-    };
-    const result = await client.callTool({ name: "get_vessel_position", arguments: { vesselId: "9074729", sat: true } });
-    const content = result.content as TextContent;
-    expect(content).toHaveLength(2);
-    expect(JSON.parse(content[0]!.text)).toEqual({ vesselPosition: { mmsi: 123456789 } });
-    expect(content[1]!.text).toBe(
-      "Satellite lookup: position source satellite; 1 satellite credit charged; 189 satellite credits remaining; " +
-        "lookback 180 min; stored-position age limit 60 min.",
-    );
-  });
-
-  it("says when nothing was charged", async () => {
-    responseHeaders = { "X-Data-Source": "terrestrial", "X-Satellite-Credits-Remaining": "190" };
-    const result = await client.callTool({ name: "get_vessel_position", arguments: { vesselId: "9074729", sat: true } });
-    expect((result.content as TextContent)[1]!.text).toBe(
-      "Satellite lookup: position source terrestrial; no satellite credit charged; 190 satellite credits remaining.",
-    );
-  });
-
-  it("says when the balance was empty", async () => {
-    responseHeaders = { "X-Data-Source": "terrestrial", "X-Satellite-Status": "insufficient_credits" };
-    const result = await client.callTool({ name: "get_vessel_position", arguments: { vesselId: "9074729", sat: true } });
-    expect((result.content as TextContent)[1]!.text).toMatch(/^Satellite lookup skipped: .*nothing was charged\.$/);
-  });
-
-  it("adds nothing when no satellite lookup was requested", async () => {
-    responseHeaders = { "X-Ratelimit-Remaining": "700" };
+  it("returns the response body alone", async () => {
+    responseHeaders = { "X-Data-Source": "terrestrial", Warning: '299 - "ignored"' };
     const result = await client.callTool({ name: "get_vessel_position", arguments: { vesselId: "9074729" } });
-    expect(result.content as TextContent).toHaveLength(1);
+    const content = result.content as TextContent;
+    expect(content).toHaveLength(1);
+    expect(JSON.parse(content[0]!.text)).toEqual({ vesselPosition: { mmsi: 123456789 } });
   });
 
-  it("describes the charge per fix and what minutes_since_previous means", async () => {
+  it("lists only vesselId and idType, with no satellite or credit wording", async () => {
     const { tools } = await client.listTools();
     const tool = tools.find((t) => t.name === "get_vessel_position");
-    const sat = (tool?.inputSchema.properties as Record<string, { description?: string }>).sat?.description ?? "";
-    expect(sat).not.toMatch(/per call/i);
-    expect(sat).toContain("never twice for the same fix on this account");
+    const props = (tool?.inputSchema.properties ?? {}) as Record<string, { description?: string }>;
+    expect(Object.keys(props).sort()).toEqual(["idType", "vesselId"]);
+    const texts = [tool?.description ?? "", ...Object.values(props).map((p) => p.description ?? "")];
+    for (const text of texts) expect(text).not.toMatch(/satellite|credit/i);
     expect(tool?.description).toContain("minutes_since_previous is not the age of this position");
   });
 });

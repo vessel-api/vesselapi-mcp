@@ -1,6 +1,6 @@
 {
   "name": "vesselapi-mcp",
-  "version": "2.2.1",
+  "version": "3.0.0",
   "mcpName": "io.github.vessel-api/vesselapi-mcp",
   "description": "MCP server for the VesselAPI: maritime vessel tracking, port events and emissions",
   "license": "MIT",
@@ -47,7 +47,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "vesselapi": "^2.2.1",
+    "vesselapi": "^3.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

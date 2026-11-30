@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { VesselClient } from "vesselapi";
 import { z } from "zod";
-import { formatResult, formatSatelliteInfo, handleToolError } from "../errors.js";
+import { formatResult, handleToolError } from "../errors.js";
 
 export function registerVesselTools(server: McpServer, client: VesselClient): void {
   server.tool(
@@ -69,21 +69,13 @@ export function registerVesselTools(server: McpServer, client: VesselClient): vo
     {
       vesselId: z.string().describe("Vessel identifier (IMO number by default)"),
       idType: z.enum(["imo", "mmsi"]).optional().describe("Identifier type: imo (default) or mmsi"),
-      sat: z.boolean().optional().describe("Deprecated: the satellite fallback is withdrawn in its current form. From the cutoff date this option is accepted and ignored, and no credit is charged. Until then: fall back to a satellite position when no recent terrestrial one exists. Draws on a prepaid satellite credit balance: one credit when a satellite fix is returned, never twice for the same fix on this account, and nothing when a terrestrial position is returned. The result says whether a credit was charged. Use it only when a stored position is insufficient."),
-      satLookbackMinutes: z.number().int().min(60).max(4800).optional().describe("Only with sat: how old a satellite position may be and still be returned, 60 to 4800 minutes. Defaults to 180. Deprecated: the satellite fallback is withdrawn in its current form. From the cutoff date this option is accepted and ignored, and no credit is charged."),
-      satMaxAgeMinutes: z.number().int().min(15).max(4800).optional().describe("Only with sat: how old a stored position may be before a satellite lookup is made, 15 to 4800 minutes. Defaults to 60. Paid plans only. Deprecated: the satellite fallback is withdrawn in its current form. From the cutoff date this option is accepted and ignored, and no credit is charged."),
     },
     async (params) => {
       try {
-        const { data, satellite } = await client.vessels.positionWithSatelliteInfo(params.vesselId, {
-          filterSat: params.sat,
-          filterSatLookbackMinutes: params.satLookbackMinutes,
-          filterSatMaxAgeMinutes: params.satMaxAgeMinutes,
+        const data = await client.vessels.position(params.vesselId, {
           filterIdType: params.idType,
         });
-        const result = formatResult(data);
-        if (satellite) result.content.push({ type: "text", text: formatSatelliteInfo(satellite) });
-        return result;
+        return formatResult(data);
       } catch (error) {
         return handleToolError(error);
       }

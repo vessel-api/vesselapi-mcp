@@ -3,38 +3,14 @@ import {
   VesselAuthError,
   VesselForbiddenError,
   VesselNotFoundError,
-  VesselPaymentRequiredError,
   VesselRateLimitError,
   VesselServerError,
 } from "vesselapi";
-import type { SatelliteInfo } from "vesselapi";
 
 export function formatResult(data: unknown): { content: { type: "text"; text: string }[] } {
   return {
     content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
   };
-}
-
-/**
- * One line telling the model what a satellite lookup did. The API reports this in
- * response headers, which never reach the model otherwise, so without it a model
- * told that lookups cost credits cannot tell whether it spent one.
- *
- * @deprecated The satellite fallback is withdrawn in its current form. From the
- * cutoff date the API ignores `filter.sat` and no credit is charged.
- */
-export function formatSatelliteInfo(info: SatelliteInfo): string {
-  if (info.status === "insufficient_credits") {
-    return "Satellite lookup skipped: the satellite credit balance is empty, so the stored position was returned and nothing was charged.";
-  }
-  const parts = [
-    `position source ${info.dataSource}`,
-    info.creditCharged ? "1 satellite credit charged" : "no satellite credit charged",
-  ];
-  if (info.creditsRemaining !== undefined) parts.push(`${info.creditsRemaining} satellite credits remaining`);
-  if (info.lookbackMinutes !== undefined) parts.push(`lookback ${info.lookbackMinutes} min`);
-  if (info.maxAgeMinutes !== undefined) parts.push(`stored-position age limit ${info.maxAgeMinutes} min`);
-  return `Satellite lookup: ${parts.join("; ")}.`;
 }
 
 /**
@@ -51,11 +27,6 @@ export function handleToolError(error: unknown): { isError: true; content: { typ
 
   if (error instanceof VesselAuthError) {
     message = "Authentication failed. Check your VESSELAPI_API_KEY. Do not retry.";
-  } else if (error instanceof VesselPaymentRequiredError) {
-    message =
-      "Out of satellite credits, and no stored position was available to fall back on. " +
-      "Retry without the satellite option to use stored data. The satellite option is deprecated " +
-      "and withdrawn in its current form. Retrying the same request will not help.";
   } else if (error instanceof VesselForbiddenError) {
     message =
       error.code === "feature_not_available"

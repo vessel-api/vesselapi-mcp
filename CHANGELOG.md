@@ -3,6 +3,29 @@
 All notable changes to this server are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] - 2026-11-30
+
+The satellite fallback of the VesselAPI service was withdrawn on **30 November
+2026**. This release removes its options from the server. The API still accepts
+`filter.sat`, `filter.satLookbackMinutes` and `filter.satMaxAgeMinutes`, ignores
+them, and answers with a `Warning: 299` header; it no longer returns HTTP 402.
+
+### Removed (breaking)
+
+- `sat`, `satLookbackMinutes` and `satMaxAgeMinutes` on `get_vessel_position`.
+  The tool now takes `vesselId` and `idType` only and returns the latest stored
+  position. A client that still sends the old arguments gets the same result:
+  they are dropped and not passed to the API.
+- The line describing what a satellite lookup did and charged, which
+  `get_vessel_position` added to its result.
+- The out-of-satellite-credits (402) error message. An unexpected 402 is now
+  reported like any other rejected request.
+
+### Changed
+
+- The `vesselapi` dependency now requires at least 3.0.0, which removes the
+  satellite options from the SDK.
+
 ## [2.2.1] - 2026-11-01
 
 ### Deprecated
